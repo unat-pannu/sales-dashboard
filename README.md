@@ -2,13 +2,13 @@
 
 An analytics dashboard over 300,000 point-of-sale line items (110,478 orders) from six Burger Town outlets, covering June 2025 to June 2026. It is a FastAPI backend (MariaDB locally, TiDB Cloud in production), a React + TypeScript frontend, and an ELT pipeline that loads the source workbook and checks it against known totals.
 
-| | |
-|---|---|
-| **Live dashboard** | https://sales-dashboard-seven-gules.vercel.app |
-| **One-click link (with key)** | `https://sales-dashboard-seven-gules.vercel.app/?key=12345678` |
-| **Demo access key** | `12345678`. Enter it on the first screen, or open `https://sales-dashboard-seven-gules.vercel.app/?key=12345678` to skip the prompt. |
-| **API docs (Swagger)** | `<API_URL>/docs` |
-| **Screenshot** | `docs/screenshot.png` (add before submission) |
+|                               |                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Live dashboard**            | https://sales-dashboard-seven-gules.vercel.app                                                                                       |
+| **One-click link (with key)** | `https://sales-dashboard-seven-gules.vercel.app/?key=12345678`                                                                       |
+| **Demo access key**           | `12345678`. Enter it on the first screen, or open `https://sales-dashboard-seven-gules.vercel.app/?key=12345678` to skip the prompt. |
+| **API docs (Swagger)**        | `https://sales-dashboard-6gf3.onrender.com/docs`                                                                                     |
+| **Screenshot**                | `docs/screenshot.png`                                                                                                                |
 
 ---
 
@@ -65,6 +65,7 @@ MariaDB  ──►  FastAPI (report functions, TTL cache, access key)
 ```
 
 **Layers**
+
 - **ETL (ELT):** Python does only what SQL shouldn't: convert the workbook and check types. The load is a raw copy into staging, and SQL builds the model. Validation runs against staging and the final tables.
 - **Storage:** a star-style model. Dimension tables hold names and integer IDs. `orders` has one row per bill (for order-level metrics). `line_items` has one row per product line (for item and category metrics). Filter columns are copied onto `line_items`, so filtered queries need no joins.
 - **Rollups:** `agg_daily` (orders, revenue, quantity by day and filter dimensions) and `agg_daily_group` (revenue and quantity by day and group). The default dashboard reads these.
@@ -108,20 +109,26 @@ Open http://localhost:5173 and enter the access key from your `.env`.
 
 ### Local database port
 
-The compose file maps MariaDB to host port **3306**. If another MySQL already uses 3306 on your machine (common on macOS), either stop it, or change the compose mapping to `"3307:3306"` and use port 3307 in `DATABASE_URL`. The ETL and API then need `DATABASE_URL=mysql+pymysql://sales:sales@127.0.0.1:3307/sales`. Use `127.0.0.1` rather than `localhost` to avoid a socket connection to a different server.
+Local MariaDB is exposed on host port **3307**, not the default 3306, because another MySQL already uses 3306 on macOS. The compose mapping is `"3307:3306"`, and the local connection string is:
+
+```
+DATABASE_URL=mysql+pymysql://sales:sales@127.0.0.1:3307/sales
+```
+
+Use `127.0.0.1` rather than `localhost`, so the client doesn't use a socket to a different server.
 
 ### Environment variables
 
-| Variable | Used by | Example | Purpose |
-|---|---|---|---|
-| `DATABASE_URL` | API, ETL | `mysql+pymysql://user:pass@host:4000/sales` | Database connection. Production uses TiDB Cloud, which listens on port 4000 and needs the instance-prefixed username (`prefix.user`). URL-encode special characters in the password. |
-| `DB_SSL` | API, ETL | `true` / `false` | Enable TLS to the database. Most hosted databases need it. |
-| `DB_SSL_CA` | API, ETL | `/path/to/ca.pem` | Optional CA bundle, only if the host provides one. |
-| `ACCESS_KEY` | API | a long random string | Value that clients must send in `X-Access-Key`. |
-| `ALLOWED_ORIGIN` | API | `https://sales-dashboard-seven-gules.vercel.app,http://localhost:5173` | Comma-separated list of frontend origins allowed by CORS. |
-| `VITE_API_URL` | Frontend (build time) | `https://<api-host>` | Where the frontend sends its requests. Set before building. |
-| `INSIGHTS_PROVIDER` | API | `rules` or `gemini` | `rules` (default) builds insights from fixed templates. `gemini` asks Gemini to write them from aggregated facts only. |
-| `GEMINI_API_KEY` | API (server only) | *(secret)* | Key for the Gemini insights provider. Set it only on the API host. It must never appear in the frontend, the repo or this README. |
+| Variable            | Used by               | Example                                                                | Purpose                                                                                                                                                                              |
+| ------------------- | --------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`      | API, ETL              | `mysql+pymysql://user:pass@host:4000/sales`                            | Database connection. Production uses TiDB Cloud, which listens on port 4000 and needs the instance-prefixed username (`prefix.user`). URL-encode special characters in the password. |
+| `DB_SSL`            | API, ETL              | `true` / `false`                                                       | Enable TLS to the database. Most hosted databases need it.                                                                                                                           |
+| `DB_SSL_CA`         | API, ETL              | `/path/to/ca.pem`                                                      | Optional CA bundle, only if the host provides one.                                                                                                                                   |
+| `ACCESS_KEY`        | API                   | a long random string                                                   | Value that clients must send in `X-Access-Key`.                                                                                                                                      |
+| `ALLOWED_ORIGIN`    | API                   | `https://sales-dashboard-seven-gules.vercel.app,http://localhost:5173` | Comma-separated list of frontend origins allowed by CORS.                                                                                                                            |
+| `VITE_API_URL`      | Frontend (build time) | `https://<api-host>`                                                   | Where the frontend sends its requests. Set before building.                                                                                                                          |
+| `INSIGHTS_PROVIDER` | API                   | `rules` or `gemini`                                                    | `rules` (default) builds insights from fixed templates. `gemini` asks Gemini to write them from aggregated facts only.                                                               |
+| `GEMINI_API_KEY`    | API (server only)     | _(secret)_                                                             | Key for the Gemini insights provider. Set it only on the API host. It must never appear in the frontend, the repo or this README.                                                    |
 
 Never commit `.env`. It is in `.gitignore`.
 
@@ -148,10 +155,10 @@ python etl/validate.py         # reconciliation table; exits non-zero on any FAI
 
 The app is deployed in three parts. Free tiers may sleep when idle, so the first request can take up to a minute. The frontend shows a "Waking the server" message when that happens.
 
-| Part | Host | Notes |
-|---|---|---|
-| Frontend | Vercel | Root directory `frontend`. Set `VITE_API_URL`, then redeploy on any change. |
-| API | Render (free web service) | Dockerfile in `backend/`. Health check path `/health`. |
+| Part     | Host                                             | Notes                                                                                            |
+| -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Frontend | Vercel                                           | Root directory `frontend`. Set `VITE_API_URL`, then redeploy on any change.                      |
+| API      | Render (free web service)                        | Dockerfile in `backend/`. Health check path `/health`.                                           |
 | Database | TiDB Cloud (free Starter tier, MySQL-compatible) | Loaded once from a laptop with `etl/load.py` using the hosted `DATABASE_URL` with `DB_SSL=true`. |
 
 Step-by-step checklist: `docs/DEPLOY_PHASE0.md`.
@@ -173,16 +180,16 @@ The dashboard is gated by a shared access key, which is a demo measure and not r
 
 ## Metric definitions
 
-| Metric | Definition |
-|---|---|
-| Records | Count of `line_items` rows after filters. Each row is one product line. |
-| Revenue | Sum of `price × quantity`. |
-| Orders | **Count of distinct `bill_no`.** Never the row count. |
-| AOV | Revenue ÷ orders. |
-| AOV excluding free-only bills | As above, but without bills where every line is a free item. Returned as a second figure. |
-| Items per order | Sum of quantity ÷ orders. |
-| Orders with a group filter | Distinct bills containing at least one line in the selected group. |
-| Orders by group | **Not shown.** A bill can contain several groups, so per-group order counts would double-count. The breakdown shows revenue and quantity by group instead. |
+| Metric                        | Definition                                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Records                       | Count of `line_items` rows after filters. Each row is one product line.                                                                                    |
+| Revenue                       | Sum of `price × quantity`.                                                                                                                                 |
+| Orders                        | **Count of distinct `bill_no`.** Never the row count.                                                                                                      |
+| AOV                           | Revenue ÷ orders.                                                                                                                                          |
+| AOV excluding free-only bills | As above, but without bills where every line is a free item. Returned as a second figure.                                                                  |
+| Items per order               | Sum of quantity ÷ orders.                                                                                                                                  |
+| Orders with a group filter    | Distinct bills containing at least one line in the selected group.                                                                                         |
+| Orders by group               | **Not shown.** A bill can contain several groups, so per-group order counts would double-count. The breakdown shows revenue and quantity by group instead. |
 
 ## Assumptions and data notes
 
@@ -222,18 +229,18 @@ The dashboard is gated by a shared access key, which is a demo measure and not r
 
 All `/api` routes require the header `X-Access-Key`. Interactive documentation is at `/docs`.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /health` | Liveness and database check. No key required. |
-| `GET /api/filters` | Dropdown options, date bounds, valid order type → settlement combinations. |
-| `GET /api/kpis` | Records, revenue, orders, AOV, AOV excluding free-only bills, items per order. |
-| `GET /api/trend?grain=day\|week\|month` | Revenue and orders over time, with `partial` flags. |
-| `GET /api/breakdown?by=group\|outlet\|order_type\|settlement` | Revenue and quantity per category. |
-| `GET /api/top-items?limit=10&metric=revenue\|qty` | Best-selling items. |
-| `GET /api/heatmap` | Orders by weekday and hour. |
-| `GET /api/records?cursor=&size=50` | Line items, keyset-paginated, with names from the dimension tables. |
-| `GET /api/export.csv` | Streamed CSV of the filtered line items. Rate-limited. |
-| `GET /api/insights` | Rule-based observations from the aggregates. No external calls. |
+| Endpoint                                                      | Purpose                                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /health`                                                 | Liveness and database check. No key required.                                  |
+| `GET /api/filters`                                            | Dropdown options, date bounds, valid order type → settlement combinations.     |
+| `GET /api/kpis`                                               | Records, revenue, orders, AOV, AOV excluding free-only bills, items per order. |
+| `GET /api/trend?grain=day\|week\|month`                       | Revenue and orders over time, with `partial` flags.                            |
+| `GET /api/breakdown?by=group\|outlet\|order_type\|settlement` | Revenue and quantity per category.                                             |
+| `GET /api/top-items?limit=10&metric=revenue\|qty`             | Best-selling items.                                                            |
+| `GET /api/heatmap`                                            | Orders by weekday and hour.                                                    |
+| `GET /api/records?cursor=&size=50`                            | Line items, keyset-paginated, with names from the dimension tables.            |
+| `GET /api/export.csv`                                         | Streamed CSV of the filtered line items. Rate-limited.                         |
+| `GET /api/insights`                                           | Rule-based observations from the aggregates. No external calls.                |
 
 **Filters** (shared by every `/api` route): `date_from`, `date_to`, `outlet_id`, `group_id`, `order_type_id`, `settlement_id`. Lists can repeat (`outlet_id=1&outlet_id=3`). `date_from > date_to` or an unknown ID returns 422.
 
