@@ -1,4 +1,4 @@
-"""Unit and integration tests for ETL transforms and idempotent loading."""
+"""Tests for the ELT pipeline (staging_sales + SQL transforms + idempotent reload)."""
 
 from __future__ import annotations
 
@@ -16,14 +16,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from etl.load import (
-    REQUIRED_COLUMNS,
-    accumulate_bills,
-    build_dimensions,
-    build_line_items_records,
-    build_orders_records,
-    clean_chunk,
+    INDEXES_SQL,
+    SCHEMA_SQL,
+    STAGING_COLUMNS,
+    TRANSFORM_SQL,
     create_etl_engine,
     load_csv,
+    parse_sql_statements,
 )
 
 
@@ -58,153 +57,113 @@ def _sample_20_rows() -> list[dict[str, object]]:
         (1006, "MG Road", "2025-08-17 23:10:00", "Sides", "Dine-In", "Loaded Fries", 129, 1, "Dineout", "Burger Town"),
     ]
     assert len(rows) == 20
-    return [dict(zip(REQUIRED_COLUMNS, r, strict=True)) for r in rows]
+    return [dict(zip(STAGING_COLUMNS, r, strict=True)) for r in rows]
 
 
-EXPECTED_TOTAL_REVENUE = (
-    (179 * 2 + 129 * 1 + 59 * 2 + 99 * 1 + 0 * 2)  # 1001 = 704
-    + (0 * 1 + 0 * 2)  # 1002 = 0
-    + (249 * 1 + 159 * 2 + 59 * 1 + 0 * 1)  # 1003 = 626
-    + (189 * 2 + 149 * 1 + 59 * 1 + 99 * 1)  # 1004 = 685
-    + (179 * 1 + 159 * 1 + 59 * 2)  # 1005 = 456
-    + (249 * 2 + 129 * 1)  # 1006 = 627
-)  # 3098
+EXPECTED_TOTAL_REVENUE = Decimal("3098.00")
 
 
-def test_hand_built_20_row_transforms() -> None:
-    raw_df = pd.DataFrame(_sample_20_rows())
-    seen_bills: dict[int, tuple[str, str, str, str]] = {}
-    seen_items: dict[str, tuple[str, int]] = {}
+def test_sql_scripts_parse_cleanly() -> None:
+    schema_stmts = parse_sql_statements(SCHEMA_SQL.read_text(encoding="utf-8"))
+    transform_stmts = parse_sql_statements(TRANSFORM_SQL.read_text(encoding="utf-8"))
+    index_stmts = parse_sql_statements(INDEXES_SQL.read_text(encoding="utf-8"))
 
-    valid_df, rejects_df = clean_chunk(raw_df, seen_bills=seen_bills, seen_items=seen_items)
-    assert len(valid_df) == 20
-    assert rejects_df.empty
-
-    bill_acc: dict[int, dict] = {}
-    accumulate_bills(valid_df, bill_acc)
-
-    dims = build_dimensions(
-        set(valid_df["Outlet_Name"].unique()),
-        set(valid_df["Group"].unique()),
-        set(valid_df["Order_Type"].unique()),
-        set(valid_df["Settlement"].unique()),
-        seen_items,
-    )
-    orders = {o["bill_no"]: o for o in build_orders_records(bill_acc, dims)}
-    line_items = build_line_items_records(valid_df, dims)
-
-    # 6 distinct bills from 20 lines
-    assert len(orders) == 6
-    assert len(line_items) == 20
-
-    # Bill 1001 has 5 lines -> counts as ONE order, free dip adds 0 revenue but counts as line & qty
-    bill_1001 = orders[1001]
-    assert bill_1001["line_count"] == 5
-    assert bill_1001["total_qty"] == 8  # 2 + 1 + 2 + 1 + 2
-    assert bill_1001["bill_total"] == 704
-    assert bill_1001["order_hour"] == 14
-    assert bill_1001["order_dow"] == 0  # Monday
-
-    # Free-dip-only Bill 1002 has revenue 0, 2 lines, counts as 1 order
-    bill_1002 = orders[1002]
-    assert bill_1002["line_count"] == 2
-    assert bill_1002["total_qty"] == 3
-    assert bill_1002["bill_total"] == 0
-    assert bill_1002["order_hour"] == 9
-    assert bill_1002["order_dow"] == 1  # Tuesday
-
-    # Verify remaining hour and weekday mappings (0=Mon .. 6=Sun)
-    assert (orders[1003]["order_hour"], orders[1003]["order_dow"]) == (11, 2)  # Wed
-    assert (orders[1004]["order_hour"], orders[1004]["order_dow"]) == (19, 4)  # Fri
-    assert (orders[1005]["order_hour"], orders[1005]["order_dow"]) == (12, 5)  # Sat
-    assert (orders[1006]["order_hour"], orders[1006]["order_dow"]) == (23, 6)  # Sun
-
-    # Free-dip lines in line_items have revenue 0 but are still present
-    dip_lines = [li for li in line_items if li["price"] == 0]
-    assert len(dip_lines) == 4
-    assert all(li["line_revenue"] == 0 for li in dip_lines)
-    assert sum(li["line_revenue"] for li in line_items) == EXPECTED_TOTAL_REVENUE
+    assert len(schema_stmts) == 20  # 10 DROP + 10 CREATE
+    assert len(transform_stmts) == 7  # 5 dims + orders + line_items
+    assert len(index_stmts) == 6
 
 
-def test_chunked_boundary_preserves_orders(tmp_path: Path) -> None:
-    csv_path = tmp_path / "sample.csv"
-    pd.DataFrame(_sample_20_rows()).to_csv(csv_path, index=False)
-
-    seen_bills: dict[int, tuple[str, str, str, str]] = {}
-    seen_items: dict[str, tuple[str, int]] = {}
-    bill_acc: dict[int, dict] = {}
-    outlets, groups, order_types, settlements = set(), set(), set(), set()
-
-    # Chunk size 3 splits Bill 1001 across two chunks
-    for chunk in pd.read_csv(csv_path, chunksize=3, dtype=str):
-        valid_df, rejects_df = clean_chunk(chunk, seen_bills=seen_bills, seen_items=seen_items)
-        assert rejects_df.empty
-        outlets.update(valid_df["Outlet_Name"].unique())
-        groups.update(valid_df["Group"].unique())
-        order_types.update(valid_df["Order_Type"].unique())
-        settlements.update(valid_df["Settlement"].unique())
-        accumulate_bills(valid_df, bill_acc)
-
-    dims = build_dimensions(outlets, groups, order_types, settlements, seen_items)
-    orders = {o["bill_no"]: o for o in build_orders_records(bill_acc, dims)}
-    assert len(orders) == 6
-    assert orders[1001]["line_count"] == 5
-    assert orders[1001]["bill_total"] == 704
-
-
-def test_rejected_rows_are_captured() -> None:
-    rows = _sample_20_rows()[:2]
-    # Corrupt second row of Bill 1001 with conflicting Outlet_Name
-    rows[1]["Outlet_Name"] = "MG Road"
-    valid_df, rejects_df = clean_chunk(pd.DataFrame(rows))
-    assert len(valid_df) == 1
-    assert len(rejects_df) == 1
-    assert rejects_df.iloc[0]["reject_reason"] == "inconsistent_bill_header"
-
-
-def test_loader_twice_does_not_duplicate_rows(tmp_path: Path) -> None:
+def test_elt_20_row_transforms_and_idempotency(tmp_path: Path) -> None:
     db_url = os.environ.get("ETL_TEST_DATABASE_URL")
     if not db_url:
-        pytest.skip("Set ETL_TEST_DATABASE_URL to run live MariaDB idempotency test")
+        pytest.skip("Set ETL_TEST_DATABASE_URL to run live MariaDB ELT tests")
 
     csv_path = tmp_path / "sample_20.csv"
-    rejects_path = tmp_path / "rejects.csv"
     pd.DataFrame(_sample_20_rows()).to_csv(csv_path, index=False)
 
     engine = create_etl_engine(db_url, local_infile=True)
 
-    # Run 1 (LOAD DATA LOCAL INFILE if supported) and Run 2 (batched executemany fallback)
-    load_csv(
-        csv_path,
-        engine,
-        rejects_path=rejects_path,
-        chunk_size=7,
-        allow_local_infile=True,
-    )
-    summary = load_csv(
-        csv_path,
-        engine,
-        rejects_path=rejects_path,
-        chunk_size=7,
-        allow_local_infile=False,
-    )
-    assert summary["orders"] == 6
-    assert summary["line_items"] == 20
-    assert summary["rejects"] == 0
+    # Run 1 (LOAD DATA LOCAL INFILE) and Run 2 (batched executemany fallback)
+    summary1 = load_csv(csv_path, engine, allow_local_infile=True)
+    summary2 = load_csv(csv_path, engine, allow_local_infile=False)
+
+    assert summary1["staging_rows"] == 20
+    assert summary2["staging_rows"] == 20
+    assert summary2["orders"] == 6
+    assert summary2["line_items"] == 20
+    assert summary2["staging_kept"] is True
+    assert "executemany" in summary2["load_path"]
 
     with engine.connect() as conn:
+        staging_count = conn.execute(text("SELECT COUNT(*) FROM staging_sales")).scalar_one()
         orders_count = conn.execute(text("SELECT COUNT(*) FROM orders")).scalar_one()
         lines_count = conn.execute(text("SELECT COUNT(*) FROM line_items")).scalar_one()
-        total_rev = conn.execute(text("SELECT SUM(line_revenue) FROM line_items")).scalar_one()
-        agg_rev = conn.execute(text("SELECT SUM(revenue) FROM agg_daily")).scalar_one()
+        total_rev = Decimal(
+            conn.execute(text("SELECT SUM(line_revenue) FROM line_items")).scalar_one()
+        )
+        agg_rev = Decimal(conn.execute(text("SELECT SUM(revenue) FROM agg_daily")).scalar_one())
         agg_orders = conn.execute(text("SELECT SUM(orders) FROM agg_daily")).scalar_one()
-        bill_1001_lines = conn.execute(
-            text("SELECT line_count FROM orders WHERE bill_no = :b"), {"b": 1001}
-        ).scalar_one()
 
+        # Check bill-level metrics & hour/dow calculations from SQL transform
+        orders_rows = conn.execute(
+            text(
+                "SELECT bill_no, order_hour, order_dow, line_count, total_qty, bill_total "
+                "FROM orders ORDER BY bill_no"
+            )
+        ).mappings().all()
+        dip_lines = conn.execute(
+            text("SELECT COUNT(*), SUM(line_revenue) FROM line_items WHERE price = 0")
+        ).one()
+
+    assert staging_count == 20
     assert orders_count == 6
     assert lines_count == 20
-    assert Decimal(total_rev) == Decimal(EXPECTED_TOTAL_REVENUE)
-    assert Decimal(agg_rev) == Decimal(EXPECTED_TOTAL_REVENUE)
+    assert total_rev == EXPECTED_TOTAL_REVENUE
+    assert agg_rev == EXPECTED_TOTAL_REVENUE
     assert agg_orders == 6
-    assert bill_1001_lines == 5
+    assert dip_lines[0] == 4
+    assert Decimal(dip_lines[1]) == Decimal("0.00")
+
+    by_bill = {row["bill_no"]: row for row in orders_rows}
+    # Bill 1001: 5 lines -> 1 order, total_qty=8, bill_total=704, Monday 14:35 -> hour=14, dow=0
+    assert by_bill[1001]["line_count"] == 5
+    assert by_bill[1001]["total_qty"] == 8
+    assert Decimal(by_bill[1001]["bill_total"]) == Decimal("704.00")
+    assert (by_bill[1001]["order_hour"], by_bill[1001]["order_dow"]) == (14, 0)
+
+    # Bill 1002: dip-only bill counts as 1 order with bill_total=0, Tuesday 09:10 -> hour=9, dow=1
+    assert by_bill[1002]["line_count"] == 2
+    assert by_bill[1002]["total_qty"] == 3
+    assert Decimal(by_bill[1002]["bill_total"]) == Decimal("0.00")
+    assert (by_bill[1002]["order_hour"], by_bill[1002]["order_dow"]) == (9, 1)
+
+    # Remaining hour / weekday checks (0=Mon .. 6=Sun)
+    assert (by_bill[1003]["order_hour"], by_bill[1003]["order_dow"]) == (11, 2)  # Wed
+    assert (by_bill[1004]["order_hour"], by_bill[1004]["order_dow"]) == (19, 4)  # Fri
+    assert (by_bill[1005]["order_hour"], by_bill[1005]["order_dow"]) == (12, 5)  # Sat
+    assert (by_bill[1006]["order_hour"], by_bill[1006]["order_dow"]) == (23, 6)  # Sun
+
+
+def test_drop_staging_flag_removes_staging_table(tmp_path: Path) -> None:
+    db_url = os.environ.get("ETL_TEST_DATABASE_URL")
+    if not db_url:
+        pytest.skip("Set ETL_TEST_DATABASE_URL to run live MariaDB ELT tests")
+
+    csv_path = tmp_path / "sample_20.csv"
+    pd.DataFrame(_sample_20_rows()).to_csv(csv_path, index=False)
+
+    engine = create_etl_engine(db_url, local_infile=True)
+    summary = load_csv(csv_path, engine, allow_local_infile=True, drop_staging=True)
+    assert summary["staging_kept"] is False
+
+    with engine.connect() as conn:
+        exists = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM information_schema.tables "
+                "WHERE table_schema = DATABASE() AND table_name = 'staging_sales'"
+            )
+        ).scalar_one()
+        orders_count = conn.execute(text("SELECT COUNT(*) FROM orders")).scalar_one()
+
+    assert exists == 0
+    assert orders_count == 6
