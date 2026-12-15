@@ -1,5 +1,5 @@
 -- Burger Town Sales Analytics — MariaDB / MySQL 8 compatible schema
--- Secondary indexes live in etl/indexes.sql and are applied after bulk loading.
+-- Secondary indexes live in etl/indexes.sql and are applied after transforms.
 
 DROP TABLE IF EXISTS agg_daily_group;
 DROP TABLE IF EXISTS agg_daily;
@@ -10,6 +10,21 @@ DROP TABLE IF EXISTS dim_settlement;
 DROP TABLE IF EXISTS dim_order_type;
 DROP TABLE IF EXISTS dim_group;
 DROP TABLE IF EXISTS dim_outlet;
+DROP TABLE IF EXISTS staging_sales;
+
+-- Raw staging table (same columns as sales_clean.csv; NO keys, NO indexes)
+CREATE TABLE staging_sales (
+  BillNo INT UNSIGNED NOT NULL,
+  Outlet_Name VARCHAR(50) NOT NULL,
+  Order_Datetime VARCHAR(25) NOT NULL,
+  `Group` VARCHAR(30) NOT NULL,
+  Order_Type VARCHAR(20) NOT NULL,
+  Item VARCHAR(80) NOT NULL,
+  Price INT UNSIGNED NOT NULL,
+  Quantity INT UNSIGNED NOT NULL,
+  Settlement VARCHAR(30) NOT NULL,
+  Brand VARCHAR(30) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE dim_outlet (
   outlet_id TINYINT UNSIGNED PRIMARY KEY,
