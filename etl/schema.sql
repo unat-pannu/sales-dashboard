@@ -51,8 +51,6 @@ CREATE TABLE dim_item (
   item_name VARCHAR(80) NOT NULL UNIQUE,
   group_id TINYINT UNSIGNED NOT NULL,
   list_price DECIMAL(8,2) NOT NULL
-  -- Optional FK: remove the line below if the target host disallows foreign keys
-  , CONSTRAINT fk_dim_item_group FOREIGN KEY (group_id) REFERENCES dim_group(group_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE orders (
