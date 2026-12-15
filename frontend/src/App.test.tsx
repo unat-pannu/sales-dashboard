@@ -26,7 +26,7 @@ describe("App smoke tests", () => {
   it("renders the access gate when no key is stored", () => {
     renderApp();
     expect(screen.getByText(/Burger Town — Sales Analytics/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Access Key/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Access Key")).toBeInTheDocument();
   });
 
   it("loads dashboard with ?key= and triggers a fetch when a filter changes", async () => {
