@@ -10,7 +10,7 @@ app = FastAPI(title="Burger Town Sales Analytics API", version="0.1.0")
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.allowed_origin],
+    allow_origins=[o.strip() for o in settings.allowed_origin.split(",") if o.strip()],
     allow_methods=["GET"],
     allow_headers=["X-Access-Key", "Content-Type"],
 )
