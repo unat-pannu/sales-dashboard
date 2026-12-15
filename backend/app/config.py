@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     access_key: str = ""
     insights_provider: str = "rules"
     llm_api_key: str = ""
+    llm_model: str = ""
     cache_ttl_seconds: int = 3600
     cache_maxsize: int = 512
     insights_cache_ttl_seconds: int = 86400

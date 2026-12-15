@@ -189,16 +189,23 @@ def _parse_llm_list(text_out: str) -> list[str]:
 
 
 class GeminiInsightsProvider:
+    DEFAULT_MODEL = "gemini-2.5-flash-lite"
+
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
 
     def generate(self, facts: dict[str, Any]) -> list[str]:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.0-flash:generateContent?key={self.api_key}"
+        model = settings.llm_model or self.DEFAULT_MODEL
+        # Key goes in a header, not the URL, so it can never appear in logged errors.
+        resp = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": self.api_key},
+            json={
+                "contents": [{"parts": [{"text": _build_llm_prompt(facts)}]}],
+                "generationConfig": {"responseMimeType": "application/json"},
+            },
+            timeout=10.0,
         )
-        payload = {"contents": [{"parts": [{"text": _build_llm_prompt(facts)}]}]}
-        resp = httpx.post(url, json=payload, timeout=10.0)
         resp.raise_for_status()
         data = resp.json()
         text_out = data["candidates"][0]["content"]["parts"][0]["text"]
