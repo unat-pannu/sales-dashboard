@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/accessgate.tsx","./src/components/filterbar.tsx","./src/components/groupbarchart.tsx","./src/components/kpicards.tsx","./src/components/ordertypedonut.tsx","./src/components/recordstable.tsx","./src/components/trendchart.tsx","./src/hooks/usedebouncedvalue.ts"],"version":"5.9.3"}

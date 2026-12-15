@@ -1,7 +1,95 @@
-export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+import type {
+  BreakdownBy,
+  BreakdownResponse,
+  FiltersResponse,
+  KpisResponse,
+  RecordsResponse,
+  SalesFilters,
+  TrendGrain,
+  TrendResponse,
+} from "./types";
 
-export async function getHealth(): Promise<{ status: string; db: string }> {
-  const res = await fetch(`${API_URL}/health`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+export const ACCESS_KEY_STORAGE = "bt_access_key";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getStoredAccessKey(): string {
+  return sessionStorage.getItem(ACCESS_KEY_STORAGE) ?? "";
+}
+
+export function setStoredAccessKey(key: string): void {
+  if (key) {
+    sessionStorage.setItem(ACCESS_KEY_STORAGE, key);
+  } else {
+    sessionStorage.removeItem(ACCESS_KEY_STORAGE);
+  }
+}
+
+export function buildFilterQuery(filters?: Partial<SalesFilters>): URLSearchParams {
+  const params = new URLSearchParams();
+  if (!filters) return params;
+  if (filters.date_from) params.set("date_from", filters.date_from);
+  if (filters.date_to) params.set("date_to", filters.date_to);
+  for (const id of filters.outlet_id ?? []) params.append("outlet_id", String(id));
+  for (const id of filters.group_id ?? []) params.append("group_id", String(id));
+  for (const id of filters.order_type_id ?? []) params.append("order_type_id", String(id));
+  for (const id of filters.settlement_id ?? []) params.append("settlement_id", String(id));
+  return params;
+}
+
+async function apiGet<T>(path: string, accessKey?: string): Promise<T> {
+  const key = accessKey ?? getStoredAccessKey();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: key ? { "X-Access-Key": key } : {},
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function fetchFilters(accessKey?: string): Promise<FiltersResponse> {
+  return apiGet<FiltersResponse>("/api/filters", accessKey);
+}
+
+export function fetchKpis(filters: SalesFilters): Promise<KpisResponse> {
+  const qs = buildFilterQuery(filters).toString();
+  return apiGet<KpisResponse>(`/api/kpis${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchTrend(filters: SalesFilters, grain: TrendGrain): Promise<TrendResponse> {
+  const params = buildFilterQuery(filters);
+  params.set("grain", grain);
+  return apiGet<TrendResponse>(`/api/trend?${params.toString()}`);
+}
+
+export function fetchBreakdown(filters: SalesFilters, by: BreakdownBy): Promise<BreakdownResponse> {
+  const params = buildFilterQuery(filters);
+  params.set("by", by);
+  return apiGet<BreakdownResponse>(`/api/breakdown?${params.toString()}`);
+}
+
+export function fetchRecords(
+  filters: SalesFilters,
+  cursor: string | null,
+  size = 50,
+): Promise<RecordsResponse> {
+  const params = buildFilterQuery(filters);
+  params.set("size", String(size));
+  if (cursor) params.set("cursor", cursor);
+  return apiGet<RecordsResponse>(`/api/records?${params.toString()}`);
 }
