@@ -1,0 +1,14 @@
+# data and secrets
+data/*
+!data/.gitkeep
+.env
+*.pem
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# node
+node_modules/
+dist/

@@ -1,0 +1,29 @@
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpass
+      MARIADB_DATABASE: sales
+      MARIADB_USER: sales
+      MARIADB_PASSWORD: sales
+    command: ["--local-infile=1", "--character-set-server=utf8mb4"]
+    ports: ["3306:3306"]
+    volumes: ["dbdata:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql+pymysql://sales:sales@mariadb:3306/sales
+    ports: ["8000:8000"]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+volumes:
+  dbdata:
