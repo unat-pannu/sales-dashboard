@@ -2,9 +2,12 @@ import type {
   BreakdownBy,
   BreakdownResponse,
   FiltersResponse,
+  HeatmapResponse,
+  ItemMetric,
   KpisResponse,
   RecordsResponse,
   SalesFilters,
+  TopItemsResponse,
   TrendGrain,
   TrendResponse,
 } from "./types";
@@ -92,4 +95,40 @@ export function fetchRecords(
   params.set("size", String(size));
   if (cursor) params.set("cursor", cursor);
   return apiGet<RecordsResponse>(`/api/records?${params.toString()}`);
+}
+
+export function fetchTopItems(
+  filters: SalesFilters,
+  metric: ItemMetric = "revenue",
+  limit = 10,
+): Promise<TopItemsResponse> {
+  const params = buildFilterQuery(filters);
+  params.set("metric", metric);
+  params.set("limit", String(limit));
+  return apiGet<TopItemsResponse>(`/api/top-items?${params.toString()}`);
+}
+
+export function fetchHeatmap(filters: SalesFilters): Promise<HeatmapResponse> {
+  const qs = buildFilterQuery(filters).toString();
+  return apiGet<HeatmapResponse>(`/api/heatmap${qs ? `?${qs}` : ""}`);
+}
+
+export async function downloadExportCsv(filters: SalesFilters): Promise<void> {
+  const key = getStoredAccessKey();
+  const qs = buildFilterQuery(filters).toString();
+  const res = await fetch(`${API_URL}/api/export.csv${qs ? `?${qs}` : ""}`, {
+    headers: key ? { "X-Access-Key": key } : {},
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Export failed (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "sales-export.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

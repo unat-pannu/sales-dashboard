@@ -104,3 +104,33 @@ export interface RecordsResponse {
   size: number;
   sort: string;
 }
+
+export type ItemMetric = "revenue" | "qty";
+
+export interface TopItemRow {
+  item_id: number;
+  item_name: string;
+  group_name: string;
+  revenue: number;
+  qty: number;
+  lines: number;
+}
+
+export interface TopItemsResponse {
+  source: string;
+  metric: ItemMetric;
+  data: TopItemRow[];
+}
+
+export interface HeatmapCell {
+  dow: number;
+  dow_label: string;
+  hour: number;
+  orders: number;
+  revenue: number;
+}
+
+export interface HeatmapResponse {
+  source: string;
+  data: HeatmapCell[];
+}

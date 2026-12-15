@@ -403,8 +403,66 @@ th {
   margin-top: 0.85rem;
 }
 
+.sub-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
+.heatmap-scroll {
+  overflow-x: auto;
+}
+
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: 44px repeat(24, minmax(26px, 1fr));
+  gap: 2px;
+  font-size: 0.7rem;
+  min-width: 680px;
+}
+
+.hm-row {
+  display: contents;
+}
+
+.hm-hour,
+.hm-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+.hm-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-filter-toggle {
+  display: none;
+  margin-bottom: 0.75rem;
+}
+
 @media (max-width: 768px) {
   .charts-grid {
     grid-template-columns: 1fr;
+  }
+
+  .mobile-filter-toggle {
+    display: inline-flex;
+  }
+
+  .filter-drawer-closed {
+    display: none;
+  }
+
+  .filter-bar {
+    position: static;
   }
 }
