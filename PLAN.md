@@ -483,7 +483,7 @@ docs: README with benchmarks and trade-offs
 
 ---
 
-## 15. Things still to confirm with the human during the build
+## 15. Things to confirm during the build
 
 1. Which free hosted MariaDB works in practice (check the real limits, TLS requirements, idle behaviour and `LOAD DATA LOCAL INFILE` support). Decide within the first 90 minutes; if none works, use the fallback in §9 and say so in the README.
 2. Whether to add an LLM key for insights (the `rules` provider works without one).
