@@ -1,4 +1,4 @@
-"""Reconciliation validation against PLAN.md §1 ground truth."""
+"""Reconciliation validation against PLAN.md §1 ground truth and staging_sales."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ EXPECTED_MAX_DT = "2026-06-16 23:48:34"
 
 
 def run_validation(engine: Engine | None = None) -> tuple[bool, list[tuple[str, str, str, str]]]:
-    """Run all database reconciliation checks and return (all_passed, rows)."""
+    """Run all database and staging reconciliation checks and return (all_passed, rows)."""
     if engine is None:
         engine = create_etl_engine(local_infile=False)
 
@@ -79,6 +79,32 @@ def run_validation(engine: Engine | None = None) -> tuple[bool, list[tuple[str, 
             ).scalar_one()
         )
 
+        # Staging reconciliation checks
+        staging_count = int(conn.execute(text("SELECT COUNT(*) FROM staging_sales")).scalar_one())
+        staging_revenue = Decimal(
+            conn.execute(
+                text("SELECT COALESCE(SUM(CAST(Price AS DECIMAL(14,2)) * Quantity), 0) FROM staging_sales")
+            ).scalar_one()
+        )
+        staging_bills = int(
+            conn.execute(text("SELECT COUNT(DISTINCT BillNo) FROM staging_sales")).scalar_one()
+        )
+        unmatched_staging = int(
+            conn.execute(
+                text(
+                    "SELECT COUNT(*) FROM staging_sales s "
+                    "WHERE NOT EXISTS ("
+                    "  SELECT 1 FROM line_items li "
+                    "  JOIN dim_item i ON i.item_id = li.item_id "
+                    "  WHERE li.bill_no = s.BillNo "
+                    "    AND i.item_name = TRIM(s.Item) "
+                    "    AND li.price = CAST(s.Price AS DECIMAL(8,2)) "
+                    "    AND li.quantity = s.Quantity"
+                    ")"
+                )
+            ).scalar_one()
+        )
+
     checks: list[tuple[str, str, str, bool]] = [
         ("line_items rows", "300000", str(line_count), line_count == 300_000),
         ("orders rows", "110478", str(order_count), order_count == 110_478),
@@ -114,6 +140,30 @@ def run_validation(engine: Engine | None = None) -> tuple[bool, list[tuple[str, 
             "0",
             str(mismatched_line_counts),
             mismatched_line_counts == 0,
+        ),
+        (
+            "staging_sales rows == line_items rows",
+            str(line_count),
+            str(staging_count),
+            staging_count == line_count,
+        ),
+        (
+            "staging_sales SUM(Price*Quantity) == SUM(line_revenue)",
+            f"{line_revenue:.2f}",
+            f"{staging_revenue:.2f}",
+            staging_revenue == line_revenue,
+        ),
+        (
+            "staging_sales COUNT(DISTINCT BillNo) == orders rows",
+            str(order_count),
+            str(staging_bills),
+            staging_bills == order_count,
+        ),
+        (
+            "staging_sales rows missing in line_items",
+            "0",
+            str(unmatched_staging),
+            unmatched_staging == 0,
         ),
     ]
 
