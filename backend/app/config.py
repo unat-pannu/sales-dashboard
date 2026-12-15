@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     db_ssl_ca: str = ""
     allowed_origin: str = "http://localhost:5173"
     access_key: str = ""
+    insights_provider: str = "rules"
+    llm_api_key: str = ""
+    cache_ttl_seconds: int = 3600
+    cache_maxsize: int = 512
+    insights_cache_ttl_seconds: int = 86400
+    export_rate_limit: str = "10/minute"
+    insights_rate_limit: str = "20/minute"
 
 
 settings = Settings()

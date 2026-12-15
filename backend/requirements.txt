@@ -5,6 +5,7 @@ pymysql>=1.1
 cryptography>=42
 pydantic-settings>=2.2
 cachetools>=5.3
+slowapi>=0.1.9
 pytest>=8.0
 httpx>=0.27
 ruff>=0.4
