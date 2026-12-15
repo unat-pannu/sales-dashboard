@@ -1,12 +1,13 @@
 # Burger Town · Sales Analytics
 
-An analytics dashboard over 300,000 point-of-sale line items (110,478 orders) from six Burger Town outlets, covering June 2025 to June 2026. It is a FastAPI backend on MariaDB, a React + TypeScript frontend, and an ELT pipeline that loads the source workbook and checks it against known totals.
+An analytics dashboard over 300,000 point-of-sale line items (110,478 orders) from six Burger Town outlets, covering June 2025 to June 2026. It is a FastAPI backend (MariaDB locally, TiDB Cloud in production), a React + TypeScript frontend, and an ELT pipeline that loads the source workbook and checks it against known totals.
 
 | | |
 |---|---|
 | **Live dashboard** | https://sales-dashboard-seven-gules.vercel.app |
+| **One-click link (with key)** | `https://sales-dashboard-seven-gules.vercel.app/?key=12345678` |
+| **Demo access key** | `12345678`. Enter it on the first screen, or open `https://sales-dashboard-seven-gules.vercel.app/?key=12345678` to skip the prompt. |
 | **API docs (Swagger)** | `<API_URL>/docs` |
-| **Demo access key** | `<DEMO_ACCESS_KEY>` (see "Access" below) |
 | **Screenshot** | `docs/screenshot.png` (add before submission) |
 
 ---
@@ -113,12 +114,14 @@ The compose file maps MariaDB to host port **3306**. If another MySQL already us
 
 | Variable | Used by | Example | Purpose |
 |---|---|---|---|
-| `DATABASE_URL` | API, ETL | `mysql+pymysql://user:pass@host:port/sales` | Database connection. URL-encode special characters in the password. |
+| `DATABASE_URL` | API, ETL | `mysql+pymysql://user:pass@host:4000/sales` | Database connection. Production uses TiDB Cloud, which listens on port 4000 and needs the instance-prefixed username (`prefix.user`). URL-encode special characters in the password. |
 | `DB_SSL` | API, ETL | `true` / `false` | Enable TLS to the database. Most hosted databases need it. |
 | `DB_SSL_CA` | API, ETL | `/path/to/ca.pem` | Optional CA bundle, only if the host provides one. |
 | `ACCESS_KEY` | API | a long random string | Value that clients must send in `X-Access-Key`. |
 | `ALLOWED_ORIGIN` | API | `https://sales-dashboard-seven-gules.vercel.app,http://localhost:5173` | Comma-separated list of frontend origins allowed by CORS. |
 | `VITE_API_URL` | Frontend (build time) | `https://<api-host>` | Where the frontend sends its requests. Set before building. |
+| `INSIGHTS_PROVIDER` | API | `rules` or `gemini` | `rules` (default) builds insights from fixed templates. `gemini` asks Gemini to write them from aggregated facts only. |
+| `GEMINI_API_KEY` | API (server only) | *(secret)* | Key for the Gemini insights provider. Set it only on the API host. It must never appear in the frontend, the repo or this README. |
 
 Never commit `.env`. It is in `.gitignore`.
 
@@ -149,13 +152,24 @@ The app is deployed in three parts. Free tiers may sleep when idle, so the first
 |---|---|---|
 | Frontend | Vercel | Root directory `frontend`. Set `VITE_API_URL`, then redeploy on any change. |
 | API | Render (free web service) | Dockerfile in `backend/`. Health check path `/health`. |
-| Database | Hosted MariaDB (free serverless tier) | Loaded once from a laptop with `etl/load.py`. |
+| Database | TiDB Cloud (free Starter tier, MySQL-compatible) | Loaded once from a laptop with `etl/load.py` using the hosted `DATABASE_URL` with `DB_SSL=true`. |
 
 Step-by-step checklist: `docs/DEPLOY_PHASE0.md`.
 
 **Order matters for CORS:** deploy the API first, then the frontend, then set the frontend URL in the API's `ALLOWED_ORIGIN` and redeploy the API.
 
-The database is not uploaded with the code. The source data is not in the public repository, so the hosted database is loaded directly from the ETL script.
+The source data is not in the public repository. The TiDB database is loaded directly from a laptop using the same ETL script as local development, then checked with `validate.py`.
+
+**Why TiDB in production.** TiDB Cloud's free tier was the hosted MySQL-compatible database used for this deployment. TiDB speaks the MySQL protocol, so the schema and queries carry over, with differences handled in the ETL and API: it needs TLS, it uses non-contiguous `AUTO_INCREMENT` ids (keyset pagination is unaffected), and its query plans differ from MariaDB's. The benchmarks in `docs/benchmarks.md` were measured on local MariaDB and should be repeated against TiDB.
+
+## Access
+
+The dashboard is gated by a shared access key, which is a demo measure and not real authentication.
+
+- The first screen asks for the key. It is stored in the browser's `sessionStorage` for the session.
+- Every API request sends it in the `X-Access-Key` header. Requests without a correct key return `401`.
+- `?key=12345678` in the URL fills the key in automatically.
+- `/health` and `/docs` are open. Everything under `/api` is protected.
 
 ## Metric definitions
 
@@ -184,7 +198,7 @@ The database is not uploaded with the code. The source data is not in the public
 
 ## Decisions and trade-offs
 
-**Why MariaDB rather than DuckDB.** DuckDB is likely faster and simpler at this size, and it is the alternative I'd measure against. I chose MariaDB because it matches the engine used by the team this project is for, it exercises the SQL and indexing skills that role needs, and the data stays in a private database rather than in the public repository. The benchmarks record the query timings.
+**Why MariaDB rather than DuckDB.** DuckDB is likely faster and simpler at this size, and it is the alternative I'd measure against. I chose MariaDB because it matches the engine used by the team this project is for, it exercises the SQL and indexing skills that role needs, and the data stays in a private database rather than in the public repository. The benchmarks record the query timings. Production runs on TiDB Cloud for hosting reasons (see Deployment), so the same schema and queries run on a MySQL-compatible engine there.
 
 **ELT, not ETL.** Python only converts and types the data. Raw rows go into a staging table first, and SQL builds everything else. The raw copy is kept, so the model can be re-derived and checked without re-reading the source file. The trade-off is that transforms use the database's compute, which matters on small free tiers.
 
@@ -256,7 +270,8 @@ I haven't tested any of these at 10M rows. They are the next steps I would take,
 - **Free-tier sleep.** Hosted services may sleep after inactivity. The first request can take up to a minute, and the UI says so.
 - **The access key is a demo gate, not authentication.** It is shared, and it is visible to anyone who opens the page with it. Real access control would need user accounts.
 - **Free-tier database limits.** Storage, connections and backups are limited. The ETL is the source of truth, and reloading takes about a minute locally.
-- **Rounding on the hosted database.** Results on the hosted database should match the local validation, but this should be confirmed on the live system with `validate.py`.
+- **Two database engines.** Development and tests run on MariaDB, and production runs on TiDB. Query plans and some SQL behaviour differ, so `validate.py` and the benchmarks must be run against the TiDB database as well.
+- **Gemini insights depend on an external service.** If the Gemini call fails or the key is missing, the API falls back to the rule-based insights.
 - **Settlement granularity.** The source combines several payment methods into one bucket, so payment-method analysis is not possible.
 
 ## Bonus features
@@ -264,7 +279,7 @@ I haven't tested any of these at 10M rows. They are the next steps I would take,
 - Responsive layout: filters become a drawer on narrow screens.
 - Shareable filters in the URL query string.
 - CSV export of the current filtered view.
-- Rule-based insights panel (no external API calls).
+- Insights panel: rule-based by default, with an optional Gemini-written summary that receives aggregated facts only, never raw rows.
 - Rate limiting on export.
 - Heatmap, top items and outlet comparison.
 - Caching with `Cache-Control` and `ETag`.
