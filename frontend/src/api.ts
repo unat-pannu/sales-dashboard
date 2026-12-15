@@ -3,6 +3,7 @@ import type {
   BreakdownResponse,
   FiltersResponse,
   HeatmapResponse,
+  InsightsResponse,
   ItemMetric,
   KpisResponse,
   RecordsResponse,
@@ -111,6 +112,11 @@ export function fetchTopItems(
 export function fetchHeatmap(filters: SalesFilters): Promise<HeatmapResponse> {
   const qs = buildFilterQuery(filters).toString();
   return apiGet<HeatmapResponse>(`/api/heatmap${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchInsights(filters: SalesFilters): Promise<InsightsResponse> {
+  const qs = buildFilterQuery(filters).toString();
+  return apiGet<InsightsResponse>(`/api/insights${qs ? `?${qs}` : ""}`);
 }
 
 export async function downloadExportCsv(filters: SalesFilters): Promise<void> {

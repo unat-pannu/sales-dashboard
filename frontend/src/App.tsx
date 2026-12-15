@@ -7,6 +7,7 @@ import {
   fetchBreakdown,
   fetchFilters,
   fetchHeatmap,
+  fetchInsights,
   fetchKpis,
   fetchRecords,
   fetchTopItems,
@@ -16,6 +17,7 @@ import {
 } from "./api";
 import { AccessGate } from "./components/AccessGate";
 import { FilterBar } from "./components/FilterBar";
+import { InsightsPanel } from "./components/InsightsPanel";
 import { KpiCards } from "./components/KpiCards";
 import { RecordsTable } from "./components/RecordsTable";
 import { useDebouncedValue } from "./hooks/useDebouncedValue";
@@ -168,6 +170,12 @@ export default function App() {
     enabled: ready,
   });
 
+  const insightsQuery = useQuery({
+    queryKey: ["insights", debouncedFilters],
+    queryFn: () => fetchInsights(debouncedFilters),
+    enabled: ready,
+  });
+
   const recordsQuery = useInfiniteQuery({
     queryKey: ["records", debouncedFilters],
     queryFn: ({ pageParam }) => fetchRecords(debouncedFilters, pageParam, 50),
@@ -295,6 +303,8 @@ export default function App() {
       )}
 
       <KpiCards data={kpisQuery.data} loading={kpisQuery.isLoading} />
+
+      <InsightsPanel data={insightsQuery.data} loading={insightsQuery.isLoading} />
 
       <div className="charts-grid">
         <div className="span-2">

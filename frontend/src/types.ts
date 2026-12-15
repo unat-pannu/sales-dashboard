@@ -134,3 +134,10 @@ export interface HeatmapResponse {
   source: string;
   data: HeatmapCell[];
 }
+
+export interface InsightsResponse {
+  provider: string;
+  ai_generated: boolean;
+  fallback_used: boolean;
+  insights: string[];
+}

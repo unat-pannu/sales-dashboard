@@ -25,4 +25,4 @@ python etl/validate.py          # reconciliation table (exits non-zero on mismat
 
 `etl/load.py` reads `DATABASE_URL`, `DB_SSL`, and `DB_SSL_CA` from the environment (or `.env`), loads `data/sales_clean.csv` into `staging_sales` using `LOAD DATA LOCAL INFILE` with automatic fallback to batched `executemany` (batch size 5,000), runs `etl/transform.sql` and `etl/indexes.sql`, builds `agg_daily` and `agg_daily_group`, and runs `ANALYZE TABLE`. `staging_sales` is kept as an audit trail by default; pass `--drop-staging` to drop it after loading.
 
-Live URL: _to be added after Phase 0 deploy_
+
